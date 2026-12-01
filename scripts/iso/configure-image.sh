@@ -111,7 +111,7 @@ if [ "${MIRACLEOS_GLOBAL_TABS:-0}" = 1 ]; then
   systemctl --user reset-failed miracleos-app-tabs.service || true
   systemctl --user restart miracleos-app-tabs.service
 fi
-if [ -f /run/live/medium/live/filesystem.squashfs ]; then
+if [ -f /run/live/medium/live/filesystem.squashfs ] && [ ! -f /etc/miracleos/live-test-only ]; then
   exec miracleos-desktop --install-system
 fi
 exit 0
@@ -188,7 +188,9 @@ user = "_greetd"
 command = "/usr/local/bin/miracleos-session"
 user = "miracle"
 EOF
-if ! id miracle >/dev/null 2>&1; then useradd -m -s /bin/bash -G audio,video,input miracle; fi
+if ! id miracle >/dev/null 2>&1; then useradd -m -s /bin/bash -G audio,video,input,cdrom miracle; fi
+# The live-config user may be reused on disk; make optical access consistent.
+usermod -aG cdrom miracle
 passwd -l miracle
 # Only onboarding commands can run without authentication. The helper also
 # checks the root-owned pending marker or verifies it is running from the ISO.
@@ -210,7 +212,11 @@ TimeoutStartSec=30min
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl enable greetd NetworkManager miracleos-reset-live.service
+systemctl enable greetd NetworkManager bluetooth.service miracleos-reset-live.service
+if [ -f /etc/miracleos/live-test-only ]; then
+  rm -f /etc/sudoers.d/miracleos-onboarding /var/lib/miracleos/setup-pending
+  systemctl disable miracleos-reset-live.service
+fi
 systemctl mask getty@tty1.service
 systemctl disable ssh.service 2>/dev/null || true
 sed -i 's/^# *de_DE.UTF-8 UTF-8/de_DE.UTF-8 UTF-8/' /etc/locale.gen

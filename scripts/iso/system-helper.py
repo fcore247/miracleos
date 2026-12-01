@@ -4,6 +4,7 @@ import fcntl, json, os, pathlib, pwd, re, shutil, subprocess, sys, time
 
 STATE = pathlib.Path('/var/lib/miracleos')
 IMAGE = pathlib.Path('/etc/miracleos-image.json')
+LIVE_TEST_ONLY = pathlib.Path('/etc/miracleos/live-test-only')
 LOG = pathlib.Path('/var/log/miracleos-install.log')
 
 def run(*args, **kwargs):
@@ -34,6 +35,8 @@ def disk_list():
     return choices
 
 def install(disk, automatic=False):
+    if LIVE_TEST_ONLY.is_file():
+        raise RuntimeError('Diese USB-Testversion erlaubt keine Installation.')
     if not live():
         raise RuntimeError('Die Installation ist nur von der MiracleOS-ISO aus möglich.')
     allowed = {d['path'] for d in disk_list()}
@@ -131,7 +134,7 @@ def setup(data):
             try:pwd.getpwnam(username)
             except KeyError:break
             number+=1;username=base+str(number)
-        run('useradd','--create-home','--shell','/bin/bash','--comment',name,'--groups','sudo,audio,video,input',username)
+        run('useradd','--create-home','--shell','/bin/bash','--comment',name,'--groups','sudo,audio,video,input,cdrom',username)
         pending_account.write_text(json.dumps({'username':username,'name':name}))
         pending_account.chmod(0o644) # Name/account only; contains no password.
     run('chpasswd',input=username+':'+password+'\n')
@@ -204,6 +207,8 @@ def reset(check=False):
     return 'Neuinstallation wird gestartet.'
 
 def auto_reset():
+    if LIVE_TEST_ONLY.is_file():
+        raise RuntimeError('Diese USB-Testversion erlaubt keinen Reset.')
     match=re.search(r'(?:^|\s)miracleos.reset=([a-fA-F0-9-]+)(?:\s|$)',pathlib.Path('/proc/cmdline').read_text())
     if not match:return 'Kein Reset angefordert.'
     root=pathlib.Path('/dev/disk/by-uuid')/match[1]

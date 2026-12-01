@@ -1,10 +1,10 @@
 # Automatische Updates
 
-MiracleOS prüft täglich die Releases von [buschmeierflorian54-lgtm/miracleos](https://github.com/buschmeierflorian54-lgtm/miracleos). Das öffentliche Repository erfordert keinen Token. Nach dem Start wartet der Dienst 10 bis 20 Minuten; ausgeschaltete automatische Updates werden respektiert.
+MiracleOS prüft täglich die Releases von [fcore247/miracleos](https://github.com/fcore247/miracleos). Das öffentliche Repository erfordert keinen Token. Nach dem Start wartet der Dienst 10 bis 20 Minuten; auch bei pausierter automatischer Installation wird nach neuen Versionen gesucht, aber kein Updatepaket heruntergeladen oder installiert.
 
 ## Nutzung
 
-In **Einstellungen → Updates** stehen Status, manuelle Aktualisierung, Aktivieren/Pausieren und Wiederherstellung der vorherigen Version zur Verfügung. Manuelle Systemänderungen benötigen das MiracleOS-Passwort. Der Hintergrunddienst installiert ohne weitere Abfrage.
+In **Einstellungen → Updates** stehen Status, manuelle Aktualisierung, Aktivieren/Pausieren und Wiederherstellung der vorherigen Version zur Verfügung. Der Button **Update herunterladen und installieren** prüft, lädt und installiert die neueste signierte Version nach Bestätigung mit dem MiracleOS-Passwort. Wenn die automatische Installation aktiv ist, installiert der Hintergrunddienst ohne weitere Abfrage. Ist ein signiertes Update seit mindestens 30 Tagen offen, erscheint einmal pro ausstehender Aktualisierung ein Desktop-Popup mit direktem Zugang zu den Update-Einstellungen.
 
 Aktualisiert werden der MiracleOS-Desktop, Luna Browser, der angepasste Sway-Compositor, der Tab-Dienst und die mitgelieferten Python-Laufzeitdateien. Laufende Prozesse werden nicht beendet; nach erneuter Anmeldung wird die neue Version verwendet. Debian-Pakete, Kernel, persönliche Daten und Benutzerprofile sind nicht Bestandteil dieses Update-Kanals.
 
@@ -18,6 +18,8 @@ sudo /usr/local/lib/miracleos/update-manager.py apply
 Künftige mit dem aktuellen `scripts/iso/build.sh` gebaute ISOs enthalten den Dienst. Die bereits veröffentlichte ISO vom 19.10.2026 wird durch dieses Release nicht ersetzt.
 
 ## Prüfung und Wiederherstellung
+
+Der frühere Repository-Name `buschmeierflorian54-lgtm/miracleos` bleibt absichtlich als Kennung in signierten Manifesten erhalten. Damit bleiben bereits veröffentlichte Pakete und Clients kompatibel. Neue Release-Assets werden unter `fcore247/miracleos` veröffentlicht. Für das neue Popup ist die angepasste Version des Update-Managers aus einer neuen ISO bzw. einem aktualisierten Bootstrap-Paket erforderlich.
 
 Der Client vertraut dem installierten öffentlichen Ed25519-Schlüssel unter `/etc/miracleos/update-public.pem`. Er prüft die Signatur des Manifests sowie Repository, Architektur, Version, Größe und SHA-256 des Pakets. Archive dürfen nur bekannte Programme und Laufzeitdateien enthalten; Pfadwechsel, Links und doppelte Dateien werden abgewiesen. Es werden keine Skripte aus Releases ausgeführt.
 

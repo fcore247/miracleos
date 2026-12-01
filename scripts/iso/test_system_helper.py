@@ -11,6 +11,15 @@ spec=importlib.util.spec_from_file_location('helper',pathlib.Path(__file__).with
 helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
 
 class InstallerSafetyTests(unittest.TestCase):
+    def test_test_image_blocks_install_and_reset_before_disk_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker=pathlib.Path(directory)/'live-test-only';marker.touch()
+            with patch.object(helper,'LIVE_TEST_ONLY',marker),patch.object(helper,'run') as command,patch.object(helper,'disk_list') as disks:
+                with self.assertRaisesRegex(RuntimeError,'USB-Testversion'):helper.install('/dev/sda')
+                with self.assertRaisesRegex(RuntimeError,'USB-Testversion'):helper.auto_reset()
+                command.assert_not_called()
+                disks.assert_not_called()
+
     def test_profile_copy_skips_runtime_links_and_sockets(self):
         with tempfile.TemporaryDirectory() as directory:
             source=pathlib.Path(directory)/'source';source.mkdir()

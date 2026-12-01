@@ -10,6 +10,14 @@ luna=$(realpath "$luna")
 sway_root=${MIRACLEOS_SWAY_BUILD_DIR:-/home/builder/sway-source}
 version=${MIRACLEOS_VERSION:-0.1-test}
 sequence=${MIRACLEOS_SEQUENCE:-0}
+live_only=${MIRACLEOS_LIVE_ONLY:-0}
+live_boot='boot=live components username=miracle locales=de_DE.UTF-8 keyboard-layouts=de quiet'
+case "$live_only" in
+  0) menu='MiracleOS starten und installieren' ;;
+  1) menu='MiracleOS vom USB-Stick testen'
+     live_boot="$live_boot live-config.nocomponents=sudo" ;;
+  *) echo 'MIRACLEOS_LIVE_ONLY must be 0 or 1.' >&2; exit 1 ;;
+esac
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y live-build debootstrap xorriso squashfs-tools mtools dosfstools \
@@ -37,21 +45,31 @@ lb config --distribution trixie --architectures amd64 --binary-images iso-hybrid
   --archive-areas 'main contrib non-free non-free-firmware' \
   --bootloaders 'syslinux grub-efi' --debian-installer none \
   --iso-volume MIRACLEOS --iso-application MiracleOS --iso-publisher MiracleOS \
-  --bootappend-live 'boot=live components username=miracle locales=de_DE.UTF-8 keyboard-layouts=de quiet' \
+  --bootappend-live "$live_boot" \
   --security true --updates true --memtest none
 cp -a /usr/share/live/build/bootloaders config/
 sed -i 's/^timeout 0/timeout 50/' config/bootloaders/isolinux/isolinux.cfg
-sed -i 's/Live system/MiracleOS starten und installieren/g' config/bootloaders/syslinux_common/live.cfg.in
-cp "$repo/scripts/iso/grub.cfg" config/bootloaders/grub-pc/grub.cfg
+sed -i "s/Live system/$menu/g" config/bootloaders/syslinux_common/live.cfg.in
+sed "s/MiracleOS starten und installieren/$menu/g" "$repo/scripts/iso/grub.cfg" > config/bootloaders/grub-pc/grub.cfg
 mkdir -p config/package-lists config/hooks/live config/includes.chroot/opt/miracleos/runtime \
   config/includes.chroot/usr/local/lib/miracleos config/includes.chroot/etc \
   config/includes.chroot/usr/local/libexec \
   config/includes.chroot/usr/share/backgrounds/miracleos config/includes.binary
+mkdir -p config/includes.chroot/etc/miracleos
+if [ "$live_only" = 1 ]; then
+  touch config/includes.chroot/etc/miracleos/live-test-only
+else
+  rm -f config/includes.chroot/etc/miracleos/live-test-only
+fi
 cat > config/package-lists/miracleos.list.chroot <<'EOF'
 linux-image-amd64
 firmware-linux
 firmware-iwlwifi
 firmware-realtek
+firmware-atheros
+firmware-brcm80211
+firmware-mediatek
+firmware-sof-signed
 live-boot
 live-config
 live-config-systemd
@@ -72,10 +90,22 @@ xwayland
 dbus-user-session
 network-manager
 network-manager-gnome
+rfkill
 pipewire
 pipewire-pulse
 pulseaudio-utils
 alsa-utils
+alsa-ucm-conf
+pavucontrol
+bluez
+bluez-firmware
+blueman
+libspa-0.2-bluetooth
+usbutils
+pciutils
+udisks2
+cdparanoia
+wl-clipboard
 hyperv-daemons
 libwebkit2gtk-4.1-0
 libjson-glib-1.0-0
@@ -128,7 +158,7 @@ install -D -m 644 "$repo/scripts/iso/update-public.pem" config/includes.chroot/e
 install -m 755 "$repo/scripts/iso/configure-updates.sh" config/includes.chroot/usr/local/lib/miracleos/
 install -m 755 "$repo/scripts/iso/configure-image.sh" config/hooks/live/0900-miracleos.hook.chroot
 cp "$repo/cmd/desktop/images/wallpapers/"*.png config/includes.chroot/usr/share/backgrounds/miracleos/
-image_id=$(cat /tmp/miracleos-desktop /tmp/miracleos-app-tabs "$luna" "$repo/scripts/iso/system-helper.py" "$repo/scripts/iso/update-manager.py" "$repo/scripts/iso/update-public.pem" "$repo/scripts/iso/configure-image.sh" "$repo/scripts/iso/grub.cfg" "$sway_root/sway-1.10.1/build-miracleos/sway/sway" | sha256sum | cut -d' ' -f1)
+image_id=$( { printf '%s\n' "$live_only"; cat /tmp/miracleos-desktop /tmp/miracleos-app-tabs "$luna" "$repo/scripts/iso/system-helper.py" "$repo/scripts/iso/update-manager.py" "$repo/scripts/iso/update-public.pem" "$repo/scripts/iso/configure-image.sh" "$repo/scripts/iso/grub.cfg" "$sway_root/sway-1.10.1/build-miracleos/sway/sway"; } | sha256sum | cut -d' ' -f1)
 printf '{"name":"MiracleOS","version":"%s","sequence":%s,"architecture":"amd64","image_id":"%s"}\n' "$version" "$sequence" "$image_id" > config/includes.chroot/etc/miracleos-image.json
 cp config/includes.chroot/etc/miracleos-image.json config/includes.binary/
 # Larger XZ blocks and the x86 filter keep the Wine-enabled ISO compact.

@@ -234,6 +234,17 @@ func settingsWebCommand(handle C.uintptr_t, message *C.char) {
 		// Cancelling the existing picker does not invoke Done. Release the bridge
 		// now; a successful selection publishes fresh preferences separately.
 		done("")
+	case "wifi":
+		web.ui.wifiDialog(func() {
+			go func() {
+				result := webSettingsInformation("Netzwerk")
+				glib.IdleAdd(func() {
+					data, _ := json.Marshal(map[string]string{"page": "Netzwerk", "text": result})
+					web.evaluate("window.receiveInfo(" + string(data) + ")")
+				})
+			}()
+		})
+		done("")
 	case "password":
 		web.ui.passwordDialog()
 		done("")

@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/MiracleOS-Team/desktop/internal/apptabs"
+	"github.com/MiracleOS-Team/desktop/internal/explorermedia"
 	"strconv"
 	"encoding/json"
 	"fmt"
@@ -52,6 +53,7 @@ type glassFileManager struct {
 	hidden               bool
 	favorites            []string
 	sidebar              map[string]*gtk.Button
+	media                *explorerMedia
 	picker               *filePickerOptions
 	pickerSelection      []string
 	selection            []string
@@ -77,6 +79,10 @@ func showFileManager(path string) {
 }
 
 func newGlassFileManager(path string, picker *filePickerOptions) *glassFileManager {
+	return newGlassFileManagerWithMedia(path, picker, explorermedia.Client{})
+}
+
+func newGlassFileManagerWithMedia(path string, picker *filePickerOptions, media explorermedia.Client) *glassFileManager {
 	home, _ := os.UserHomeDir()
 	fm := &glassFileManager{home: home, historyAt: -1, sidebar: map[string]*gtk.Button{}}
 	win, _ := gtk.WindowNew(gtk.WINDOW_TOPLEVEL)
@@ -124,7 +130,13 @@ func newGlassFileManager(path string, picker *filePickerOptions) *glassFileManag
 	fm.forward = fm.control("›", "Vorwärts", func() { fm.travel(1) })
 	toolbar.PackStart(fm.back, false, false, 0)
 	toolbar.PackStart(fm.forward, false, false, 0)
-	toolbar.PackStart(fm.control("⌃", "Übergeordneter Ordner", func() { fm.navigate(filepath.Dir(fm.current), true) }), false, false, 0)
+	toolbar.PackStart(fm.control("⌃", "Übergeordneter Ordner", func() {
+		if fm.isAudioCDPath(fm.current) {
+			fm.navigate(fm.home, true)
+			return
+		}
+		fm.navigate(filepath.Dir(fm.current), true)
+	}), false, false, 0)
 	toolbar.PackStart(fm.control("↻", "Aktualisieren", fm.render), false, false, 0)
 	fm.path, _ = gtk.EntryNew()
 	menuClass(fm.path, "fm-path")
@@ -156,6 +168,9 @@ func newGlassFileManager(path string, picker *filePickerOptions) *glassFileManag
 	if syscall.Statfs(home, &disk) == nil {
 		free := float64(disk.Bavail) * float64(disk.Bsize) / (1024 * 1024 * 1024)
 		sidebar.PackStart(menuLabel(fmt.Sprintf("%.1f GB verfügbar", free), "fm-muted"), false, false, 4)
+	}
+	if picker == nil {
+		fm.watchRemovableMedia(sidebar, media)
 	}
 	sidebar.PackStart(menuLabel("Tags", "fm-section-label"), false, false, 10)
 	for _, name := range []string{"Work", "Games", "Files", "Important", "Movies"} {
@@ -340,14 +355,19 @@ func (fm *glassFileManager) navigate(path string, remember bool) {
 		fm.status.SetText(err.Error())
 		return
 	}
-	info, err := os.Stat(path)
-	if err != nil || !info.IsDir() {
-		fm.status.SetText("Dieser Ordner kann nicht geöffnet werden.")
-		return
+	if fm.media != nil {
+		fm.media.mountRequest++
 	}
-	if _, err := os.ReadDir(path); err != nil {
-		fm.status.SetText("Für diesen Ordner fehlen Leserechte.")
-		return
+	if !fm.isAudioCDPath(path) {
+		info, err := os.Stat(path)
+		if err != nil || !info.IsDir() {
+			fm.status.SetText("Dieser Ordner kann nicht geöffnet werden.")
+			return
+		}
+		if _, err := os.ReadDir(path); err != nil {
+			fm.status.SetText("Für diesen Ordner fehlen Leserechte.")
+			return
+		}
 	}
 	fm.current = path
 	if remember {
@@ -364,6 +384,7 @@ func (fm *glassFileManager) navigate(path string, remember bool) {
 			style.AddClass("fm-place-active")
 		}
 	}
+	fm.markRemovableSelection()
 	fm.saveTab()
 	fm.renderTabs()
 	fm.render()
@@ -394,6 +415,10 @@ func (fm *glassFileManager) render() {
 		fm.view = nil
 	}
 	query, _ := fm.search.GetText()
+	if fm.isAudioCDPath(fm.current) {
+		fm.renderAudioCD(query)
+		return
+	}
 	if fm.picker == nil && fm.current == fm.home && query == "" {
 		fm.title.SetText("Home")
 		fm.renderHome()
@@ -532,6 +557,8 @@ func (fm *glassFileManager) render() {
 	fm.status.SetText(fmt.Sprintf("%d Elemente  ·  Doppelklick zum Öffnen", len(paths)))
 	if len(paths) == 0 {
 		fm.status.SetText("Keine Dateien gefunden. Du kannst hier einen neuen Ordner anlegen.")
+	} else if fm.media != nil && fm.media.exportFolders[fm.current] {
+		fm.status.SetText(fmt.Sprintf("%d Titel · Zum Sichern auf deinen USB-Stick kopieren.", len(paths)))
 	}
 }
 
@@ -901,6 +928,10 @@ func (fm *glassFileManager) loadFavorites() {
 	fm.favorites = []string{filepath.Join(fm.home, "Downloads"), filepath.Join(fm.home, "Pictures")}
 }
 func (fm *glassFileManager) toggleFavorite() {
+	if fm.isAudioCDPath(fm.current) {
+		fm.status.SetText("Audio-CDs können nicht als Ordner-Favorit gespeichert werden.")
+		return
+	}
 	found := false
 	for index, path := range fm.favorites {
 		if path == fm.current {
@@ -925,6 +956,10 @@ func (fm *glassFileManager) toggleFavorite() {
 }
 
 func (fm *glassFileManager) newFolder() {
+	if fm.isAudioCDPath(fm.current) {
+		fm.status.SetText("Auf einer Audio-CD können keine Ordner angelegt werden.")
+		return
+	}
 	dialog, _ := gtk.WindowNew(gtk.WINDOW_TOPLEVEL)
 	dialog.SetTitle("Neuer Ordner")
 	dialog.SetTransientFor(fm.window)

@@ -3,18 +3,75 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
 )
 
-type systemUpdateStatus struct {
-	Installed string `json:"installed"`
-	Available string `json:"available"`
-	Message   string `json:"message"`
-	Checked   string `json:"checked"`
-	Automatic bool   `json:"automatic"`
+const systemUpdateStatusPath = "/var/lib/miracleos/updates/status.json"
+
+func watchUpdateReminder() {
+	config, _ := os.UserConfigDir()
+	marker := ""
+	if config != "" {
+		marker = filepath.Join(config, "miracleos", "update-reminder")
+	}
+	last := ""
+	if marker != "" {
+		if raw, err := os.ReadFile(marker); err == nil {
+			last = strings.TrimSpace(string(raw))
+		}
+	}
+	poll := func() bool {
+		raw, err := os.ReadFile(systemUpdateStatusPath)
+		if err != nil {
+			return true
+		}
+		var status systemUpdateStatus
+		if json.Unmarshal(raw, &status) != nil {
+			return true
+		}
+		key := pendingUpdateReminder(status, time.Now())
+		if key != "" && key != last {
+			last = key
+			showOverdueUpdate(status.Available)
+			if marker != "" && os.MkdirAll(filepath.Dir(marker), 0700) == nil {
+				_ = os.WriteFile(marker, []byte(key+"\n"), 0600)
+			}
+		}
+		return true
+	}
+	glib.TimeoutAdd(15000, func() bool {
+		poll()
+		glib.TimeoutAdd(5*60*1000, poll)
+		return false
+	})
+}
+
+func showOverdueUpdate(version string) *gtk.MessageDialog {
+	dialog := gtk.MessageDialogNew(nil, 0, gtk.MESSAGE_INFO, gtk.BUTTONS_NONE,
+		"Seit mindestens 30 Tagen ist ein MiracleOS-Update verfügbar.\nAktuelle verfügbare Version: %s", version)
+	dialog.SetTitle("MiracleOS-Update verfügbar")
+	dialog.AddButton("Schließen", gtk.RESPONSE_CLOSE)
+	dialog.AddButton("Updates öffnen", gtk.RESPONSE_ACCEPT)
+	dialog.Connect("response", func(_ interface{}, response gtk.ResponseType) {
+		dialog.Destroy()
+		if response == gtk.RESPONSE_ACCEPT {
+			if exe, err := os.Executable(); err == nil {
+				command := exec.Command(exe, "--settings", "Updates")
+				if command.Start() == nil {
+					go func() { _ = command.Wait() }()
+				}
+			}
+		}
+	})
+	dialog.ShowAll()
+	dialog.Present()
+	return dialog
 }
 
 func (ui *settingsUI) updates(content *gtk.Box) {
@@ -28,7 +85,7 @@ func (ui *settingsUI) updates(content *gtk.Box) {
 		if !ui.alive || ui.view != view {
 			return false
 		}
-		raw, err := os.ReadFile("/var/lib/miracleos/updates/status.json")
+		raw, err := os.ReadFile(systemUpdateStatusPath)
 		var state systemUpdateStatus
 		if err != nil || json.Unmarshal(raw, &state) != nil {
 			label.SetText("Die Update-Funktion ist auf dieser Installation noch nicht eingerichtet.")
@@ -51,7 +108,7 @@ func (ui *settingsUI) updates(content *gtk.Box) {
 	refresh()
 	glib.TimeoutAdd(2000, refresh)
 	for _, item := range []struct{ label, action string }{
-		{"Jetzt prüfen und aktualisieren …", "apply"},
+		{"Update herunterladen und installieren …", "apply"},
 		{"Automatische Updates aktivieren …", "enable"},
 		{"Automatische Updates pausieren …", "disable"},
 		{"Vorherige Version wiederherstellen …", "rollback"},

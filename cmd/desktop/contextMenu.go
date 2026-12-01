@@ -80,6 +80,10 @@ func (fm *glassFileManager) copyPaths(paths []string, cut bool) {
 }
 
 func (fm *glassFileManager) pasteInto(destination string) {
+	if fm.isAudioCDPath(destination) {
+		fm.status.SetText("Auf Audio-CDs können keine Dateien eingefügt werden.")
+		return
+	}
 	fm.status.SetText("Dateien werden eingefügt …")
 	go func() {
 		err := pasteClipboardFiles(destination)

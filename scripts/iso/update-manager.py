@@ -19,7 +19,10 @@ import tempfile
 import urllib.parse
 import urllib.request
 
-REPO = 'buschmeierflorian54-lgtm/miracleos'
+REPO = 'fcore247/miracleos'
+# Keep the signed namespace stable after GitHub's repository transfer. This
+# preserves compatibility with published manifests and older installations.
+MANIFEST_REPO = 'buschmeierflorian54-lgtm/miracleos'
 BASE = pathlib.Path('/opt/miracleos/updates')
 STATE = pathlib.Path('/var/lib/miracleos/updates')
 KEY = pathlib.Path('/etc/miracleos/update-public.pem')
@@ -59,7 +62,9 @@ def installed():
 def status(**values):
     data = read_json(STATE / 'status.json')
     data.update(values)
-    data['installed'] = installed().get('version', '')
+    active = installed()
+    data['installed'] = active.get('version', '')
+    data['installed_sequence'] = active.get('sequence', 0)
     data['automatic'] = read_json(STATE / 'config.json', {'enabled': True}).get('enabled', True)
     atomic_json(STATE / 'status.json', data)
 
@@ -100,7 +105,7 @@ def verify_manifest(raw, signature, directory, tag):
     if result.returncode:
         raise ValueError('Die Update-Signatur ist ungültig. Nichts installiert.')
     manifest = json.loads(raw)
-    if (manifest.get('format') != 1 or manifest.get('repository') != REPO or
+    if (manifest.get('format') != 1 or manifest.get('repository') != MANIFEST_REPO or
             manifest.get('architecture') != 'amd64' or manifest.get('tag') != tag or
             type(manifest.get('sequence')) is not int or manifest['sequence'] <= 0 or
             not isinstance(manifest.get('version'), str) or not 1 <= len(manifest['version']) <= 100 or
@@ -173,20 +178,35 @@ def activate(stage, manifest):
     destination.chmod(0o755)
     link(os.readlink(BASE / 'current'), BASE / 'previous')
     link('releases/' + destination.name, BASE / 'current')
-    status(state='installed', available=manifest['version'], message='Update installiert. Neue Version nach erneuter Anmeldung verfügbar.', restart_required=True)
+    status(state='installed', available='', available_since='', message='Update installiert. Neue Version nach erneuter Anmeldung verfügbar.', restart_required=True)
+
+def release_timestamp(value, now):
+    if not isinstance(value, str):
+        return None
+    try:
+        published = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if published.tzinfo is None or published > now:
+        return None
+    return published.astimezone(datetime.timezone.utc)
 
 def check(apply=False, automatic=False):
     if pathlib.Path('/run/live/medium/live/filesystem.squashfs').exists():
-        status(state='live', message='Updates werden erst auf dem installierten System aktiviert.')
+        status(state='live', available='', available_since='', message='Updates werden erst auf dem installierten System aktiviert.')
         return
-    if automatic and not read_json(STATE / 'config.json', {'enabled': True}).get('enabled', True):
-        return
-    status(state='checking', checked=datetime.datetime.now(datetime.timezone.utc).isoformat(), message='GitHub-Releases werden geprüft …')
+    if automatic:
+        # Keep checking for updates when installation is paused so Settings
+        # and the desktop reminder still work. Do not fetch a package.
+        apply = bool(read_json(STATE / 'config.json', {'enabled': True}).get('enabled', True))
+    now = datetime.datetime.now(datetime.timezone.utc)
+    status(state='checking', checked=now.isoformat(), message='GitHub-Releases werden geprüft …')
     releases = json.loads(fetch(f'https://api.github.com/repos/{REPO}/releases?per_page=20', 1024 * 1024))
     if not isinstance(releases, list):
         raise ValueError('Ungültige GitHub-Antwort.')
     current = installed().get('sequence', 0)
     best = None
+    oldest = None
     STATE.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='check-', dir=STATE) as temp:
         directory = pathlib.Path(temp)
@@ -198,17 +218,25 @@ def check(apply=False, automatic=False):
             raw = fetch(asset_url(tag, 'miracleos-update.json'), 16384)
             sig = fetch(asset_url(tag, 'miracleos-update.json.sig'), 64)
             manifest = verify_manifest(raw, sig, directory, tag)
-            if manifest['sequence'] > current and (best is None or manifest['sequence'] > best['sequence']):
+            if manifest['sequence'] <= current:
+                continue
+            # The timestamp is notification metadata only; the manifest's
+            # signature and sequence still govern availability/activation.
+            published = release_timestamp(release.get('published_at'), now)
+            if published is not None and (oldest is None or published < oldest):
+                oldest = published
+            if best is None or manifest['sequence'] > best['sequence']:
                 best = manifest
         if best is None:
-            status(state='current', message='Keine neuere signierte MiracleOS-Version verfügbar.', available='')
+            status(state='current', message='Keine neuere signierte MiracleOS-Version verfügbar.', available='', available_since='')
             return
+        availability = {'available': best['version'], 'available_since': oldest.isoformat() if oldest else ''}
         if not apply:
-            status(state='available', available=best['version'], message='Eine neue signierte Version ist verfügbar.')
+            status(state='available', message='Eine neue signierte Version ist verfügbar.', **availability)
             return
+        status(state='downloading', message='Signiertes Update wird heruntergeladen …', **availability)
         if shutil.disk_usage(BASE.parent).free < 2 * 1024 ** 3:
             raise ValueError('Für das Update werden mindestens 2 GB freier Speicher benötigt.')
-        status(state='downloading', available=best['version'], message='Signiertes Update wird heruntergeladen …')
         bundle = directory / 'bundle.tar.gz'
         with bundle.open('wb') as output:
             fetch(asset_url(best['tag'], best['asset']), best['size'], output)
@@ -237,7 +265,7 @@ def rollback():
     link(target, BASE / 'current')
     link(old, previous)
     atomic_json(STATE / 'config.json', {'enabled': False})
-    status(state='rolled-back', message='Vorherige Version wiederhergestellt. Automatische Updates pausiert; bitte erneut anmelden.', restart_required=True)
+    status(state='rolled-back', available='', available_since='', message='Vorherige Version wiederhergestellt. Automatische Updates pausiert; bitte erneut anmelden.', restart_required=True)
 
 def main():
     if os.geteuid() != 0:

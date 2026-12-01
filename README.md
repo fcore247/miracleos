@@ -31,6 +31,8 @@ Die ISO und ihre Prüfsumme findest du oben unter **Releases und Downloads**.
 
 BIOS und UEFI sind im Image vorgesehen. Secure Boot ist nicht eingerichtet. Der vollständige UEFI- und Reset-Test ist noch offen; siehe [Teststand](docs/TESTING.md).
 
+Für einen ersten Start auf echter Hardware: [Laptop-Kompatibilität aus dem Live-System testen](docs/LAPTOP-TEST.md).
+
 ## Neu in dieser Testversion
 
 - Neue HTML-Einstellungen mit den bisherigen Einstellmöglichkeiten.
