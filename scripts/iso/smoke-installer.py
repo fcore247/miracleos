@@ -28,11 +28,12 @@ def run(qemu_args, checks):
         # the distributed ISO. Wait for the shell, not a serial login prompt.
         vm.expect(r"(?:root@[^\r\n#]+|bash-[0-9.]+)# ?")
         vm.sendline("stty -echo")
-        for cmd in checks:
+        for index, cmd in enumerate(checks, 1):
+            print(f"VM check {index}/{len(checks)}", flush=True)
             # Base64 keeps arbitrary shell quoting out of the serial protocol.
             payload = base64.b64encode(cmd.encode()).decode()
             vm.sendline(f"printf %s {payload} | base64 -d | bash -e; printf '\\n__MIRACLE_STATUS_%s__\\n' \"$?\"")
-            vm.expect(r"\r?\n__MIRACLE_STATUS_(\d+)__\r?\n", timeout=720)
+            vm.expect(r"\r*\n__MIRACLE_STATUS_(\d+)__\r*\n", timeout=720)
             if int(vm.match[1]):
                 raise RuntimeError(f"VM assertion failed: {cmd}")
         vm.sendline("sync; systemctl poweroff")
