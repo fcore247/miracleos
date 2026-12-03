@@ -23,10 +23,10 @@ def flatten(nodes):
         yield from flatten(node.get('children', []))
 
 def disk_list():
-    tree = json.loads(run('lsblk','--json','--bytes','--paths','-o','NAME,TYPE,SIZE,MODEL,RM,MOUNTPOINTS'))
+    tree = json.loads(run('lsblk','--json','--bytes','--paths','-o','NAME,TYPE,SIZE,MODEL,RM,TRAN,MOUNTPOINTS'))
     choices = []
     for d in tree['blockdevices']:
-        if d['type'] != 'disk' or d['size'] < 16*1024**3 or d.get('rm'):
+        if d['type'] != 'disk' or d['size'] < 16*1024**3 or d.get('rm') or d.get('tran') == 'usb':
             continue
         if any(any(m
                        for m in n.get('mountpoints', [])) for n in flatten([d])):
@@ -43,6 +43,9 @@ def install(disk, automatic=False):
     disk = os.path.realpath(disk)
     if disk not in allowed:
         raise RuntimeError('Das gewählte Laufwerk ist nicht verfügbar oder enthält das Live-System.')
+    source = pathlib.Path('/run/live/rootfs/filesystem.squashfs')
+    if not source.is_mount() or not (source/'etc/os-release').is_file():
+        raise RuntimeError('Live-Dateisystem nicht verfügbar. Es wurde nichts gelöscht.')
     root = pathlib.Path('/mnt/miracleos-target')
     root.mkdir(exist_ok=True)
     mounted = []
@@ -66,10 +69,10 @@ def install(disk, automatic=False):
     execute('mkfs.ext4','-F','-L','MiracleOS',system)
     try:
         execute('mount',system,str(root));mounted.append(root)
-        source = pathlib.Path('/run/live/rootfs/filesystem.squashfs')
-        if not source.is_dir():raise RuntimeError('Live-Dateisystem nicht gefunden.')
         execute('rsync','-aHAX','--numeric-ids','--exclude=/proc/*','--exclude=/sys/*',
                 '--exclude=/dev/*','--exclude=/run/*','--exclude=/tmp/*',
+                '--exclude=/etc/polkit-1/rules.d/49-miracleos-live-wifi.rules',
+                '--exclude=/usr/share/applications/miracleos-install-system.desktop',
                 str(source)+'/',str(root)+'/')
         (root/'boot/efi').mkdir(parents=True,exist_ok=True)
         execute('mount',efi,str(root/'boot/efi'));mounted.append(root/'boot/efi')
@@ -199,7 +202,7 @@ def reset(check=False):
     try:
         if not shutil.which('kexec'):raise RuntimeError('Der ISO-Neustart ist auf diesem System nicht verfügbar.')
         if check:return 'Passwort und ISO geprüft.'
-        cmdline=f'boot=live components username=miracle live-media={device} miracleos.reset={uuid} noeject quiet'
+        cmdline=f'boot=live components username=miracle live-config.nocomponents=sudo live-config.timezone=Europe/Berlin live-media={device} miracleos.reset={uuid} noeject quiet'
         run('kexec','--load',str(directory/'live/vmlinuz'),'--initrd='+str(directory/'live/initrd.img'),'--command-line='+cmdline)
     finally:
         run('umount',str(directory))

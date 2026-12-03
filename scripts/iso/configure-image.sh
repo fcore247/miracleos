@@ -111,9 +111,6 @@ if [ "${MIRACLEOS_GLOBAL_TABS:-0}" = 1 ]; then
   systemctl --user reset-failed miracleos-app-tabs.service || true
   systemctl --user restart miracleos-app-tabs.service
 fi
-if [ -f /run/live/medium/live/filesystem.squashfs ] && [ ! -f /etc/miracleos/live-test-only ]; then
-  exec miracleos-desktop --install-system
-fi
 exit 0
 EOF
 chmod 755 /usr/local/bin/miracleos-session /usr/local/bin/miracleos-greeter /usr/local/bin/miracleos-start
@@ -213,8 +210,22 @@ TimeoutStartSec=30min
 WantedBy=multi-user.target
 EOF
 systemctl enable greetd NetworkManager bluetooth.service miracleos-reset-live.service
-if [ -f /etc/miracleos/live-test-only ]; then
-  # The test login has no administrator password. Only local, active sessions
+# Only local, active live sessions of the installer account get the limited Wi-Fi grant.
+# The installer omits this rule from the installed system.
+if [ ! -f /etc/miracleos/live-test-only ]; then
+  cat > /usr/share/applications/miracleos-install-system.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=MiracleOS installieren
+Comment=Systeminstallation vom USB-Stick öffnen
+Exec=miracleos-desktop --install-system
+Icon=drive-harddisk
+Terminal=false
+Categories=System;
+EOF
+  update-desktop-database /usr/share/applications
+fi
+  # The live login has no administrator password. Only local, active sessions
   # for that account may use the radio and modify their own network profiles.
   # Do not grant modify.system, general network configuration or sudo.
   install -d -m 755 /etc/polkit-1/rules.d
@@ -235,6 +246,7 @@ polkit.addRule(function(action, subject) {
 });
 EOF
   chmod 644 /etc/polkit-1/rules.d/49-miracleos-live-wifi.rules
+if [ -f /etc/miracleos/live-test-only ]; then
   rm -f /etc/sudoers.d/miracleos-onboarding /var/lib/miracleos/setup-pending
   systemctl disable miracleos-reset-live.service
 fi

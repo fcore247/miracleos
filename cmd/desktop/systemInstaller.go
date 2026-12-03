@@ -28,7 +28,7 @@ func showSystemInstaller() {
 	root.PackStart(confirm, false, false, 0)
 	var choices []installDisk
 	busy, alive := false, true
-	win.Connect("delete-event",func()bool{return busy})
+	win.Connect("delete-event", func() bool { return busy })
 	win.Connect("destroy", func() { alive = false; gtk.MainQuit() })
 	var install *gtk.Button
 	install = settingsButton("Installieren", func() {
@@ -42,7 +42,8 @@ func showSystemInstaller() {
 		}
 		disk := choices[i]
 		dialog := gtk.MessageDialogNew(win, gtk.DIALOG_MODAL, gtk.MESSAGE_WARNING, gtk.BUTTONS_YES_NO, "Letzte Bestätigung: %s vollständig löschen und MiracleOS installieren?", disk.Label)
-		menuClass(dialog,"setup-confirmation")
+		menuClass(dialog, "setup-confirmation")
+		dialog.SetDefaultResponse(gtk.RESPONSE_NO)
 		answer := dialog.Run()
 		dialog.Destroy()
 		if answer != gtk.RESPONSE_YES {
@@ -67,7 +68,7 @@ func showSystemInstaller() {
 					status.SetText("Installation fehlgeschlagen: " + err.Error())
 					return
 				}
-				busy=false
+				busy = false
 				status.SetText("Installation abgeschlossen. Entferne die ISO und starte neu. Danach beginnt die Ersteinrichtung.")
 				root.PackStart(settingsButton("Neu starten", func() { _ = exec.Command("systemctl", "reboot").Start() }), false, false, 0)
 				root.ShowAll()
@@ -97,7 +98,6 @@ func showSystemInstaller() {
 				disks.AppendText(d.Label)
 			}
 			if len(choices) > 0 {
-				disks.SetActive(0)
 				install.SetSensitive(true)
 				status.SetText("Wähle das Ziellaufwerk.")
 			} else {

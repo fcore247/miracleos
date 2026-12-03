@@ -51,12 +51,12 @@ class InstallerSafetyTests(unittest.TestCase):
                 self.assertEqual(sum(c.args[0]=='useradd' for c in commands.call_args_list),1)
 
     def test_filters_live_mounted_removable_and_small_disks(self):
-        def disk(name,size=32*1024**3,mount=None,rm=False):
-            return {'name':name,'size':size,'type':'disk','model':'Test','rm':rm,
+        def disk(name,size=32*1024**3,mount=None,rm=False,tran='sata'):
+            return {'name':name,'size':size,'type':'disk','model':'Test','rm':rm,'tran':tran,
                     'children':[{'name':name+'1','type':'part','mountpoints':[mount]}]}
         data={'blockdevices':[disk('/dev/sda'),disk('/dev/sdb',mount='/run/live/medium'),
                              disk('/dev/sdc',mount='/'),disk('/dev/sdd',rm=True),
-                             disk('/dev/sde',size=1024),disk('/dev/sdf',mount='/home')]}
+                             disk('/dev/sde',size=1024),disk('/dev/sdf',mount='/home'),disk('/dev/sdg',tran='usb')]}
         with patch.object(helper,'run',return_value=json.dumps(data)):
             self.assertEqual([d['path'] for d in helper.disk_list()],['/dev/sda'])
 
@@ -68,6 +68,12 @@ class InstallerSafetyTests(unittest.TestCase):
     def test_install_refuses_unlisted_disk_before_wipe(self):
         with patch.object(helper,'live',return_value=True),patch.object(helper,'disk_list',return_value=[]),patch.object(helper,'run') as command:
             with self.assertRaises(RuntimeError):helper.install('/dev/sda')
+            command.assert_not_called()
+
+    def test_missing_live_source_stops_before_wipe(self):
+        with patch.object(helper, 'live', return_value=True), patch.object(helper, 'disk_list', return_value=[{'path': '/dev/sda'}]), patch.object(helper.pathlib.Path, 'is_mount', return_value=False), patch.object(helper,'run') as command:
+            with self.assertRaisesRegex(RuntimeError, 'nichts gelöscht'):
+                helper.install('/dev/sda')
             command.assert_not_called()
 
     def test_setup_cannot_run_in_live_session(self):

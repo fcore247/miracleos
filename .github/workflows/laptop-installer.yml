@@ -1,0 +1,106 @@
+name: MiracleOS Installer-Test-ISO
+on:
+  push:
+    branches:
+      - laptop-usb-installer
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: miracleos-laptop-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  usb-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch and verify the previously released Luna Linux binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/miracle-build"
+          cd "$RUNNER_TEMP/miracle-build"
+          base=https://github.com/fcore247/miracleos/releases/download/v0.1.0-update.20261020
+          for asset in miracleos-update.json miracleos-update.json.sig miracleos-update-amd64.tar.gz; do
+            curl -fsSL --retry 4 "$base/$asset" -o "$asset"
+          done
+          openssl pkeyutl -verify -pubin -inkey "$GITHUB_WORKSPACE/scripts/iso/update-public.pem" \
+            -rawin -in miracleos-update.json -sigfile miracleos-update.json.sig
+          # Pin the signed release's payload independently of the unversioned download transport.
+          echo '508e596e0cd6a07a82fced0678eef6b9f4a3e9eac9b24e4e1367e1e451cd0fd0  miracleos-update-amd64.tar.gz' | sha256sum -c
+          tar -xOzf miracleos-update-amd64.tar.gz luna-browser > luna-browser
+          chmod 755 luna-browser
+
+      - name: Build and verify the installer-enabled Debian live image
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/miracle-output"
+          docker run --rm --privileged \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            -v "$RUNNER_TEMP/miracle-build:/build" \
+            -v "$RUNNER_TEMP/miracle-output:/out" \
+            -e PYTHONPYCACHEPREFIX=/tmp/miracle-pycache -e GOFLAGS=-buildvcs=false \
+            -e MIRACLEOS_SWAY_BUILD_DIR=/build/sway \
+            -e MIRACLEOS_LIVE_ONLY=0 -e MIRACLEOS_VERSION=0.1-laptop-usb-installer.20261203 -e MIRACLEOS_SEQUENCE=2026120304 \
+            debian:13 bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends ca-certificates
+              bash /src/scripts/iso/build.sh /build/live /build/luna-browser
+              xorriso -indev /build/live/live-image-amd64.hybrid.iso \
+                -report_el_torito plain -report_system_area plain > /out/boot-report.txt
+              grep -q "BIOS" /out/boot-report.txt
+              grep -q "UEFI" /out/boot-report.txt
+              grep -Eq "System area summary:.*(MBR|isohybrid)" /out/boot-report.txt
+              xorriso -osirrox on -indev /build/live/live-image-amd64.hybrid.iso \
+                -extract /live/filesystem.squashfs /build/check.squashfs \
+                -extract /isolinux /build/check-isolinux \
+                -extract /boot/grub /build/check-grub
+              grep -rF --include="*.cfg" "live-config.timezone=Europe/Berlin" /build/check-isolinux
+              grep -rF --include="*.cfg" "live-config.timezone=Europe/Berlin" /build/check-grub
+              unsquashfs -ll /build/check.squashfs \
+                etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service \
+                usr/lib/systemd/systemd-timesyncd > /build/check-clock.txt
+              grep -F "etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service -> " /build/check-clock.txt
+              grep -E "/usr/lib/systemd/systemd-timesyncd$" /build/check-clock.txt
+              unsquashfs -ll /build/check.squashfs etc/miracleos etc/sudoers.d \
+                usr/share/applications/miracleos-install-system.desktop \
+                etc/polkit-1/rules.d/49-miracleos-live-wifi.rules > /build/check-installer.txt
+              if grep -Fq "etc/miracleos/live-test-only" /build/check-installer.txt; then
+                echo "Installer is unexpectedly locked." >&2
+                exit 1
+              fi
+              grep -F "etc/sudoers.d/miracleos-onboarding" /build/check-installer.txt
+              grep -F "usr/share/applications/miracleos-install-system.desktop" /build/check-installer.txt
+              grep -F "etc/polkit-1/rules.d/49-miracleos-live-wifi.rules" /build/check-installer.txt
+              grep -rF --include="*.cfg" "live-config.nocomponents=sudo" /build/check-isolinux
+              grep -rF --include="*.cfg" "live-config.nocomponents=sudo" /build/check-grub
+              cd /out
+              cp /build/live/live-image-amd64.hybrid.iso MiracleOS-Installer-Test-amd64.iso
+              sha256sum MiracleOS-Installer-Test-amd64.iso > SHA256SUMS
+              install -m 755 /src/scripts/iso/Flash-MiracleOS-macOS.command .
+              cp /src/docs/INSTALLER-TEST.md .
+            '
+
+      - name: Install and boot on a disposable offline VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils xorriso python3-pexpect
+          /usr/bin/python3 scripts/iso/smoke-installer.py "$RUNNER_TEMP/miracle-output/MiracleOS-Installer-Test-amd64.iso"
+
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: MiracleOS-Installer-Test-amd64
+          path: ${{ runner.temp }}/miracle-output/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
