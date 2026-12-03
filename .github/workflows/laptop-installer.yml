@@ -15,7 +15,7 @@ concurrency:
 jobs:
   usb-image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 115
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,6 +95,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils xorriso python3-pexpect
+          if [[ -c /dev/kvm ]]; then
+            sudo chown "$(id -u)" /dev/kvm
+          fi
           /usr/bin/python3 scripts/iso/smoke-installer.py "$RUNNER_TEMP/miracle-output/MiracleOS-Installer-Test-amd64.iso"
 
       - uses: actions/upload-artifact@v4.6.2

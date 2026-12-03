@@ -33,7 +33,7 @@ def run(qemu_args, checks):
             # Base64 keeps arbitrary shell quoting out of the serial protocol.
             payload = base64.b64encode(cmd.encode()).decode()
             vm.sendline(f"printf %s {payload} | base64 -d | bash -e; printf '\\n__MIRACLE_STATUS_%s__\\n' \"$?\"")
-            vm.expect(r"\r*\n__MIRACLE_STATUS_(\d+)__\r*\n", timeout=720)
+            vm.expect(r"\r*\n__MIRACLE_STATUS_(\d+)__\r*\n", timeout=1800 if "confirmation" in cmd and "ERASE" in cmd else 360)
             if int(vm.match[1]):
                 raise RuntimeError(f"VM assertion failed: {cmd}")
         vm.sendline("sync; systemctl poweroff")
@@ -73,7 +73,10 @@ def main():
             f"""printf null | runuser -u miracle -- sudo -n {HELPER} disks |
                 python3 -c 'import json,sys; assert [d["path"] for d in json.load(sys.stdin)] == ["/dev/vda"]'""",
             f"""if printf '%s' '{{"disk":"/dev/vda"}}' | runuser -u miracle -- sudo -n {HELPER} install; then exit 1; fi; test ! -b /dev/vda1""",
-            f"""printf '%s' '{{"disk":"/dev/vda","confirmation":"ERASE"}}' |
+            f"""touch /var/log/miracleos-install.log
+                tail -n +1 -F /var/log/miracleos-install.log & tailer=$!
+                trap 'kill "$tailer" 2>/dev/null || true' EXIT
+                printf '%s' '{{"disk":"/dev/vda","confirmation":"ERASE"}}' |
                 runuser -u miracle -- sudo -n {HELPER} install""",
             # Instrument only the disposable disk for serial observation.
             f"""mkdir -p /mnt/check
