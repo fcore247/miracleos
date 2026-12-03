@@ -10,6 +10,25 @@ from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('helper',pathlib.Path(__file__).with_name('system-helper.py'))
 helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
 
+class SetupSpotifyTests(unittest.TestCase):
+    def test_no_user_processes_is_not_a_setup_failure(self):
+        with patch.object(helper.subprocess, 'run', return_value=SimpleNamespace(
+                returncode=1, stdout='', stderr='')):
+            self.assertFalse(helper.setup_spotify_running())
+
+    def test_only_running_spotify_blocks_profile_copy(self):
+        for output, expected in [('S bash\nZ spotify\n', False), ('Sl spotify\n', True)]:
+            with self.subTest(output=output), patch.object(helper.subprocess, 'run',
+                    return_value=SimpleNamespace(returncode=0, stdout=output, stderr='')):
+                self.assertEqual(helper.setup_spotify_running(), expected)
+
+    def test_process_query_errors_surface(self):
+        with patch.object(helper.subprocess, 'run', return_value=SimpleNamespace(
+                returncode=1, stdout='', stderr='invalid user')):
+            with self.assertRaisesRegex(RuntimeError, 'invalid user'):
+                helper.setup_spotify_running()
+
+
 class InstallerSafetyTests(unittest.TestCase):
     def test_test_image_blocks_install_and_reset_before_disk_access(self):
         with tempfile.TemporaryDirectory() as directory:

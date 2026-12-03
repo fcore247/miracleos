@@ -143,14 +143,26 @@ def setup(data):
     run('chpasswd',input=username+':'+password+'\n')
     return finish_setup_account(username, name)
 
+def setup_spotify_running():
+    result = subprocess.run(
+        ['ps', '-u', 'miracle', '-o', 'stat=,comm='],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    # procps returns 1 with no output when the user has no running processes.
+    if result.returncode == 1 and not result.stdout.strip() and not result.stderr.strip():
+        return False
+    if result.returncode:
+        raise RuntimeError(f'ps failed: {result.stderr.strip()}')
+    return any(len(parts) == 2 and parts[1] == 'spotify' and not parts[0].startswith('Z')
+               for parts in (line.split() for line in result.stdout.splitlines()))
+
 def finish_setup_account(username, name):
     pending_account=STATE/'setup-account.json'
     if not (STATE/'setup-pending').exists() or json.loads(pending_account.read_text()) != {'username':username,'name':name}:
         raise RuntimeError('Keine passende begonnene Einrichtung vorhanden.')
     subprocess.run(['pkill','-u','miracle','-x','spotify'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     deadline=time.monotonic()+8
-    while any(len(parts)==2 and parts[1]=='spotify' and not parts[0].startswith('Z')
-              for parts in (line.split() for line in run('ps','-u','miracle','-o','stat=,comm=').splitlines())):
+    while setup_spotify_running():
         if time.monotonic()>deadline:
             raise RuntimeError('Spotify wird noch beendet. Bitte erneut versuchen.')
         time.sleep(.1)
