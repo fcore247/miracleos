@@ -204,9 +204,18 @@ func ReadTracks(ctx context.Context, volume Volume) ([]Track, error) {
 	return tracks, nil
 }
 
+// ExportProgress is emitted just before the drive starts extracting a track,
+// and once after all WAV files have been verified. Completed counts whole,
+// verified files, so the progress bar cannot overstate what has been copied.
+type ExportProgress struct {
+	TrackNumber int // zero when extraction has completed
+	Completed   int
+	Total       int
+}
+
 // Export creates a private temporary directory and returns it only after every
 // track has been extracted. The caller can then open it in the normal file view.
-func Export(ctx context.Context, volume Volume, tracks []Track, progress func(done, total int)) (dir string, err error) {
+func Export(ctx context.Context, volume Volume, tracks []Track, progress func(ExportProgress)) (dir string, err error) {
 	if len(tracks) == 0 {
 		return "", fmt.Errorf("keine Titel zum Kopieren")
 	}
@@ -232,16 +241,28 @@ func Export(ctx context.Context, volume Volume, tracks []Track, progress func(do
 		}
 	}()
 	for i, track := range tracks {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if progress != nil {
+			progress(ExportProgress{TrackNumber: track.Number, Completed: i, Total: len(tracks)})
+		}
 		file := filepath.Join(temp, fmt.Sprintf("Titel %02d.wav", track.Number))
 		if _, err := runCD(ctx, "-d", volume.Device, "-q", "-X", "-w", "--", strconv.Itoa(track.Number), file); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return "", ctxErr
+			}
 			return "", fmt.Errorf("Titel %d konnte nicht kopiert werden: %w", track.Number, err)
 		}
 		if err := checkWAV(file); err != nil {
 			return "", fmt.Errorf("Titel %d: %w", track.Number, err)
 		}
-		if progress != nil {
-			progress(i+1, len(tracks))
-		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if progress != nil {
+		progress(ExportProgress{Completed: len(tracks), Total: len(tracks)})
 	}
 	return temp, nil
 }

@@ -90,13 +90,17 @@ func TestExplorerAudioCDWorkflow(t *testing.T) {
 	t.Setenv("TMPDIR", sandbox)
 	t.Setenv("PATH", sandbox+":"+os.Getenv("PATH"))
 	t.Setenv("CLIPBOARD_TEST_FILE", filepath.Join(sandbox, "clipboard.txt"))
+	gate := filepath.Join(sandbox, "export-progress")
+	t.Setenv("CD_TEST_PROGRESS", gate)
 	for cmd, script := range map[string]string{
 		"cdparanoia": `#!/bin/sh
 set -eu
 [ "$2" = "/dev/sr99" ]
 if [ "$3" = "-Q" ]; then
-	printf '  1.  750 [00:10.00] 0 [00:00.00] no no 2\n' >&2
+	printf '  1.  750 [00:10.00] 0 [00:00.00] no no 2\n  4.  900 [00:12.00] 750 [00:10.00] no no 2\n' >&2
 else
+	i=0
+	while [ ! -f "$CD_TEST_PROGRESS.$7" ] && [ "$i" -lt 100 ]; do i=$((i + 1)); sleep .05; done
 	printf 'RIFFxxxxWAVE12345678901234567890123456789012345678901234567890' > "$8"
 fi
 `,
@@ -128,7 +132,7 @@ fi
 			connection = "sata"
 		}
 		if device == "sr99" {
-			tracks = 1
+			tracks = 2
 		}
 		objects[drive] = map[string]map[string]dbus.Variant{udisks + ".Drive": {
 			"ConnectionBus": dbus.MakeVariant(connection), "Optical": dbus.MakeVariant(optical),
@@ -166,6 +170,13 @@ fi
 	if err := gtk.InitCheck(nil); err != nil {
 		t.Fatal(err)
 	}
+	provider, err := gtk.CssProviderNew()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.LoadFromData(explorerCDCSS); err != nil {
+		t.Fatalf("CD theme does not parse: %v", err)
+	}
 	fm := newGlassFileManagerWithMedia(sandbox, nil, explorermedia.OnConnection(client))
 	defer fm.window.Destroy()
 	waitForExplorerMedia(t, "Audio CD and USB were not shown in the sidebar", func() bool {
@@ -179,16 +190,46 @@ fi
 	fm.media.buttons["/dev/sr99"].Clicked()
 	waitForExplorerMedia(t, "Audio CD track was not rendered", func() bool {
 		status, _ := fm.status.GetText()
-		return status == "1 Titel auf der Audio-CD"
+		return status == "2 Titel auf der Audio-CD"
 	})
-	export := findExplorerButton(fm.view, "Alle Titel in temporären Ordner kopieren")
+	export := findExplorerButton(fm.view, "Alle Titel kopieren")
 	if export == nil {
 		t.Fatal("audio export button not present")
 	}
+	cd := fm.media.audio["/dev/sr99"]
+	firstTrack := func() bool {
+		title, _ := cd.view.current.GetText()
+		count, _ := cd.view.count.GetText()
+		row, _ := cd.view.rows[1].state.GetText()
+		return title == "Titel 01 wird kopiert" && count == "1 von 2" && row == "Wird kopiert" && cd.view.bar.GetFraction() == 0
+	}
 	export.Clicked()
+	waitForExplorerMedia(t, "first track and copy counter did not appear", firstTrack)
+	cd.view.cancel.Clicked()
+	waitForExplorerMedia(t, "cancel did not return to a retryable state", func() bool {
+		return !cd.exporting && cd.result == "Kopieren abgebrochen." && cd.view.copy.GetSensitive() && len(fm.tabs) == 1
+	})
+	export.Clicked()
+	waitForExplorerMedia(t, "retry did not return to the first track", firstTrack)
+	if err := os.WriteFile(gate+".1", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	waitForExplorerMedia(t, "second track, counter, and progress did not update", func() bool {
+		title, _ := cd.view.current.GetText()
+		count, _ := cd.view.count.GetText()
+		done, _ := cd.view.rows[1].state.GetText()
+		row, _ := cd.view.rows[4].state.GetText()
+		return title == "Titel 04 wird kopiert" && count == "2 von 2" && done == "Fertig" && row == "Wird kopiert" && cd.view.bar.GetFraction() == .5
+	})
+	if err := os.WriteFile(gate+".4", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	waitForExplorerMedia(t, "audio extraction did not open a new Explorer tab", func() bool {
 		return len(fm.tabs) == 2 && strings.HasPrefix(filepath.Base(fm.current), "miracleos-audio-cd-")
 	})
+	if _, err := os.Stat(filepath.Join(fm.current, "Titel 04.wav")); err != nil {
+		t.Fatalf("actual disc title number was not preserved: %v", err)
+	}
 	audio := filepath.Join(fm.current, "Titel 01.wav")
 	fm.selection = []string{audio}
 	fm.copySelection(false)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -26,12 +27,14 @@ var (
 	errWiFiUnsupported = errors.New("Dieses WLAN benötigt zusätzliche Einstellungen. Verwende dafür die erweiterten Netzwerkprofile.")
 	errWiFiSSID        = errors.New("Gib einen WLAN-Namen mit 1–32 Bytes ein.")
 	errWiFiSecret      = errors.New("Gib ein gültiges WLAN-Passwort ein.")
+	errWiFiPermission  = errors.New("Der Netzwerkdienst erlaubt dieser Sitzung keine WLAN-Verbindung. Ein Root-Passwort ist dafür nicht vorgesehen.")
 	errWiFiSave        = errors.New("Verbunden, aber das WLAN-Profil konnte nicht gespeichert werden.")
 )
 
 type wifiConnectRequest struct {
 	device, ssid, bssid, security, password string
 	hidden                                  bool
+	owner                                   string
 }
 
 type nmSettings map[string]map[string]dbus.Variant
@@ -148,6 +151,9 @@ func makeWiFiProfile(request wifiConnectRequest) (nmSettings, error) {
 		"ipv4": {"method": dbus.MakeVariant("auto")},
 		"ipv6": {"method": dbus.MakeVariant("auto")},
 	}
+	if request.owner != "" {
+		profile["connection"]["permissions"] = dbus.MakeVariant([]string{"user:" + request.owner + ":"})
+	}
 	switch request.security {
 	case wifiOpen:
 		if request.password != "" {
@@ -200,9 +206,40 @@ func nmInteractiveCall(ctx context.Context, conn *dbus.Conn, path dbus.ObjectPat
 }
 
 func connectSettingsWiFi(ctx context.Context, request wifiConnectRequest) error {
+	if _, err := os.Stat("/etc/miracleos/live-test-only"); err == nil {
+		request.owner = "miracle"
+	}
+	return classifyWiFiPermission(connectWiFi(ctx, request))
+}
+
+func classifyWiFiPermission(err error) error {
+	if err != nil {
+		message := strings.ToLower(err.Error())
+		if busErr, ok := err.(dbus.Error); ok {
+			message += " " + strings.ToLower(busErr.Name)
+		}
+		if strings.Contains(message, "permissiondenied") || strings.Contains(message, "accessdenied") ||
+			strings.Contains(message, "notauthorized") || strings.Contains(message, "not authorized") ||
+			strings.Contains(message, "permission denied") {
+			return errWiFiPermission
+		}
+	}
+	return err
+}
+
+func connectWiFi(ctx context.Context, request wifiConnectRequest) error {
 	// NetworkManager can activate an already stored profile without asking for its secret.
 	if !request.hidden && request.password == "" {
-		return exec.CommandContext(ctx, "nmcli", "--colors", "no", "--wait", "35", "device", "wifi", "connect", request.bssid, "ifname", request.device).Run()
+		if request.owner == "" {
+			return exec.CommandContext(ctx, "nmcli", "--colors", "no", "--wait", "35", "device", "wifi", "connect", request.bssid, "ifname", request.device).Run()
+		}
+		// nmcli device wifi connect may create a system-wide profile. In the
+		// live session activate an exact saved profile explicitly, or create
+		// a private profile via D-Bus below for open and OWE networks.
+		found, err := activateSavedWiFi(ctx, request)
+		if found || err != nil {
+			return err
+		}
 	}
 	profile, err := makeWiFiProfile(request)
 	if err != nil {
@@ -214,6 +251,25 @@ func connectSettingsWiFi(ctx context.Context, request wifiConnectRequest) error 
 	}
 	defer conn.Close()
 	return activateWiFiProfile(ctx, conn, request, profile)
+}
+
+func activateSavedWiFi(ctx context.Context, request wifiConnectRequest) (bool, error) {
+	raw, err := exec.CommandContext(ctx, "nmcli", "--colors", "no", "-t", "-f", "UUID,TYPE", "connection", "show").Output()
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		f := splitNMFields(line)
+		if len(f) != 2 || (f[1] != "802-11-wireless" && f[1] != "wifi") {
+			continue
+		}
+		ssid, err := exec.CommandContext(ctx, "nmcli", "--colors", "no", "--escape", "no", "-g", "802-11-wireless.ssid", "connection", "show", "uuid", f[0]).Output()
+		if err != nil || strings.TrimSuffix(string(ssid), "\n") != request.ssid {
+			continue
+		}
+		return true, exec.CommandContext(ctx, "nmcli", "--colors", "no", "--wait", "35", "connection", "up", "uuid", f[0], "ifname", request.device, "ap", request.bssid).Run()
+	}
+	return false, nil
 }
 
 func activateWiFiProfile(ctx context.Context, conn *dbus.Conn, request wifiConnectRequest, profile nmSettings) error {
@@ -241,11 +297,17 @@ func activateWiFiProfile(ctx context.Context, conn *dbus.Conn, request wifiConne
 			return errors.New("WLAN nicht mehr verfügbar")
 		}
 	}
+	call := func(path dbus.ObjectPath, iface, name string, args ...interface{}) *dbus.Call {
+		if request.owner != "" {
+			return conn.Object(nmService, path).CallWithContext(ctx, iface+"."+name, 0, args...)
+		}
+		return nmInteractiveCall(ctx, conn, path, iface, name, args...)
+	}
 	var saved, active dbus.ObjectPath
 	var result map[string]dbus.Variant
 	// Credentials travel only through the system bus, never in argv or the HTML bridge.
 	// An unsuccessful new profile is not saved; NetworkManager applies its existing policies.
-	err := nmInteractiveCall(ctx, conn, root, nmService, "AddAndActivateConnection2", profile, device, ap,
+	err := call(root, nmService, "AddAndActivateConnection2", profile, device, ap,
 		map[string]dbus.Variant{"persist": dbus.MakeVariant("volatile")}).Store(&saved, &active, &result)
 	if err != nil {
 		return err
@@ -268,7 +330,7 @@ func activateWiFiProfile(ctx context.Context, conn *dbus.Conn, request wifiConne
 		switch value.Value() {
 		case uint32(2): // activated
 			connected = true
-			if err := nmInteractiveCall(ctx, conn, saved, nmService+".Settings.Connection", "Save").Err; err != nil {
+			if err := call(saved, nmService+".Settings.Connection", "Save").Err; err != nil {
 				return errWiFiSave
 			}
 			return nil

@@ -2,6 +2,7 @@ package explorermedia
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -113,14 +114,22 @@ func TestExportCreatesNumberedWAVs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var calls []string
-	dir, err := Export(context.Background(), volume, tracks, func(done, total int) {
-		calls = append(calls, fmt.Sprintf("%d/%d", done, total))
+	var calls []ExportProgress
+	dir, err := Export(context.Background(), volume, tracks, func(p ExportProgress) {
+		calls = append(calls, p)
+		entries, err := os.ReadDir(os.TempDir())
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("private export folder missing during progress: %v, %v", entries, err)
+		}
+		files, err := os.ReadDir(filepath.Join(os.TempDir(), entries[0].Name()))
+		if err != nil || len(files) != p.Completed {
+			t.Fatalf("progress should count only completed WAV files: %+v, %v, %v", p, files, err)
+		}
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(dir, os.TempDir()+"/miracleos-audio-cd-") || !reflect.DeepEqual(calls, []string{"1/2", "2/2"}) {
+	if !strings.HasPrefix(dir, os.TempDir()+"/miracleos-audio-cd-") || !reflect.DeepEqual(calls, []ExportProgress{{1, 0, 2}, {2, 1, 2}, {0, 2, 2}}) {
 		t.Fatalf("unexpected directory/progress: %q, %v", dir, calls)
 	}
 	info, err := os.Stat(dir)
@@ -151,5 +160,29 @@ func TestFailedOrChangedDiscNeverReturnsPartialExport(t *testing.T) {
 	entries, err := os.ReadDir(os.TempDir())
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("partial output left: %v, %v", entries, err)
+	}
+}
+
+func TestExportCancelDoesNotKeepPartialTracks(t *testing.T) {
+	volume := fakeCDParanoia(t)
+	tracks, err := ReadTracks(context.Background(), volume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var progress []ExportProgress
+	path, err := Export(ctx, volume, tracks, func(p ExportProgress) {
+		progress = append(progress, p)
+		if p.TrackNumber == 2 {
+			cancel()
+		}
+	})
+	if path != "" || !errors.Is(err, context.Canceled) {
+		t.Fatalf("wanted canceled export, got %q, %v", path, err)
+	}
+	entries, err := os.ReadDir(os.TempDir())
+	if err != nil || len(entries) != 0 || !reflect.DeepEqual(progress, []ExportProgress{{1, 0, 2}, {2, 1, 2}}) {
+		t.Fatalf("canceled export leaked partials or reported success: %v, %v, %v", entries, progress, err)
 	}
 }

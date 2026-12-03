@@ -30,7 +30,10 @@ verify_disk() {
   external_disks | awk -v dev="/dev/$disk" '$1 == dev {found=1} END {exit !found}' || return 1
   local plist="$1"
   diskutil info -plist "/dev/$disk" > "$plist" || return 1
-  [[ $(/usr/libexec/PlistBuddy -c 'Print :Whole' "$plist") == true ]] || return 1
+  local whole_disk
+  whole_disk=$(/usr/libexec/PlistBuddy -c 'Print :WholeDisk' "$plist" 2>/dev/null) ||
+    whole_disk=$(/usr/libexec/PlistBuddy -c 'Print :Whole' "$plist" 2>/dev/null) || return 1
+  [[ $whole_disk == true ]] || return 1
   [[ $(/usr/libexec/PlistBuddy -c 'Print :Internal' "$plist") == false ]] || return 1
   [[ $(/usr/libexec/PlistBuddy -c 'Print :BusProtocol' "$plist") == USB ]] || return 1
   [[ $(/usr/libexec/PlistBuddy -c 'Print :TotalSize' "$plist") -ge $(stat -f %z "$image") ]] || return 1

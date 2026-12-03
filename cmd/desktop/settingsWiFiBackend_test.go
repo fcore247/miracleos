@@ -67,6 +67,22 @@ func TestMakeWiFiProfile(t *testing.T) {
 	}
 }
 
+func TestPrivateLiveWiFiProfile(t *testing.T) {
+	for _, security := range []string{wifiOpen, wifiPSK} {
+		request := wifiConnectRequest{ssid: "Test", security: security, owner: "miracle"}
+		if wifiNeedsPassword(security) {
+			request.password = "example-test-only"
+		}
+		profile, err := makeWiFiProfile(request)
+		if err != nil || !reflect.DeepEqual(profile["connection"]["permissions"].Value(), []string{"user:miracle:"}) {
+			t.Fatalf("expected a profile private to the live user, error: %v", err)
+		}
+	}
+	if err := classifyWiFiPermission(dbus.Error{Name: nmService + ".PermissionDenied"}); !errors.Is(err, errWiFiPermission) {
+		t.Fatalf("permission denial should get a password-free explanation, got %v", err)
+	}
+}
+
 func TestWiFiActivationOnTestBus(t *testing.T) {
 	if os.Getenv("MIRACLEOS_TEST_WIFI_DBUS") != "1" {
 		t.Skip("run with MIRACLEOS_TEST_WIFI_DBUS=1 under a dedicated dbus-run-session")

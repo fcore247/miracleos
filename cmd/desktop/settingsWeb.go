@@ -22,7 +22,7 @@ static WebKitWebView *settings_web_new(void *box, uintptr_t handle) {
  WebKitWebView *view = WEBKIT_WEB_VIEW(webkit_web_view_new());
  g_signal_connect(view, "notify::title", G_CALLBACK(settings_title), (gpointer)handle);
  g_signal_connect(view, "decide-policy", G_CALLBACK(settings_policy), NULL);
- gtk_box_pack_start(GTK_BOX(box), GTK_WIDGET(view), TRUE, TRUE, 0);
+ gtk_paned_pack1(GTK_PANED(box), GTK_WIDGET(view), FALSE, TRUE);
  return view;
 }
 static void settings_eval(WebKitWebView *view, const char *script) {
@@ -54,11 +54,45 @@ import (
 var settingsHTML string
 
 type webSettings struct {
-	ui   *settingsUI
-	view *C.WebKitWebView
+	ui      *settingsUI
+	view    *C.WebKitWebView
+	content *gtk.Paned
+	wifi    *settingsWiFiPage
 }
 
 func showSettings() {
+	if !relaunchLiveSettingsInSession() {
+		newSettingsWindow()
+	}
+}
+
+// A Settings process started by the systemd user bar has no guaranteed login
+// session. Start it via the live compositor so Polkit can attribute the Wi-Fi
+// request to the active local seat, without relaxing the rule for background
+// processes. The guard avoids a recursive launch.
+func relaunchLiveSettingsInSession() bool {
+	if os.Getenv("MIRACLEOS_SETTINGS_IN_SESSION") == "1" || os.Getenv("SWAYSOCK") == "" {
+		return false
+	}
+	if _, err := os.Stat("/etc/miracleos/live-test-only"); err != nil {
+		return false
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	command := "env MIRACLEOS_SETTINGS_IN_SESSION=1 " + quoteSettingsArgument(exe) + " --settings"
+	if len(os.Args) > 2 {
+		command += " " + quoteSettingsArgument(os.Args[2])
+	}
+	return exec.Command("swaymsg", "exec", command).Run() == nil
+}
+
+func quoteSettingsArgument(arg string) string {
+	return "'" + strings.ReplaceAll(arg, "'", "'\"'\"'") + "'"
+}
+
+func newSettingsWindow() *webSettings {
 	ui := &settingsUI{alive: true}
 	ui.win, _ = gtk.WindowNew(gtk.WINDOW_TOPLEVEL)
 	ui.win.SetTitle("Einstellungen — MiracleOS")
@@ -68,10 +102,18 @@ func showSettings() {
 	root.PackStart(glassWindowHeader(ui.win, "Einstellungen — MiracleOS"), false, false, 0)
 	ui.status = settingsText("") // Shared native dialogs retain their existing status target.
 	ui.win.Add(root)
-	web := &webSettings{ui: ui}
+	content, _ := gtk.PanedNew(gtk.ORIENTATION_HORIZONTAL)
+	root.PackStart(content, true, true, 0)
+	web := &webSettings{ui: ui, content: content}
 	handle := cgo.NewHandle(web)
-	web.view = C.settings_web_new(unsafe.Pointer(root.GObject), C.uintptr_t(handle))
-	ui.win.Connect("destroy", func() { ui.alive = false; handle.Delete(); gtk.MainQuit() })
+	web.view = C.settings_web_new(unsafe.Pointer(content.GObject), C.uintptr_t(handle))
+	ui.win.Connect("destroy", func() {
+		ui.alive = false
+		handle.Delete()
+		if C.gtk_main_level() > 0 {
+			gtk.MainQuit()
+		}
+	})
 	html := C.CString(settingsHTML)
 	C.webkit_web_view_load_html(web.view, html, nil)
 	C.free(unsafe.Pointer(html))
@@ -91,6 +133,7 @@ func showSettings() {
 		}
 		return true
 	})
+	return web
 }
 
 func (web *webSettings) evaluate(script string) {
@@ -126,6 +169,24 @@ func (web *webSettings) sendState(id int, message string) {
 	}
 	data, _ := json.Marshal(map[string]interface{}{"id": id, "message": message, "preferences": p, "user": name, "page": page, "apps": apps, "pins": pins, "update": update, "wallpaper": wallpaper})
 	web.evaluate("window.receiveState && window.receiveState(" + string(data) + ")")
+}
+
+// Keep the settings navigation in the existing WebKit view, but collect the
+// Wi-Fi secret in native GTK controls in this same window. No secret crosses
+// the web command bridge or the window title.
+func (web *webSettings) showWiFi(show bool) {
+	if show == (web.wifi != nil) {
+		return
+	}
+	if show {
+		web.wifi = newSettingsWiFiPage(readSystemPreferences())
+		web.content.Pack2(web.wifi, true, false)
+		web.content.SetPosition(205)
+		web.wifi.Show()
+	} else {
+		web.wifi.Destroy()
+		web.wifi = nil
+	}
 }
 
 func wallpaperMIME(b []byte) string {
@@ -234,16 +295,8 @@ func settingsWebCommand(handle C.uintptr_t, message *C.char) {
 		// Cancelling the existing picker does not invoke Done. Release the bridge
 		// now; a successful selection publishes fresh preferences separately.
 		done("")
-	case "wifi":
-		web.ui.wifiDialog(func() {
-			go func() {
-				result := webSettingsInformation("Netzwerk")
-				glib.IdleAdd(func() {
-					data, _ := json.Marshal(map[string]string{"page": "Netzwerk", "text": result})
-					web.evaluate("window.receiveInfo(" + string(data) + ")")
-				})
-			}()
-		})
+	case "wifi_show", "wifi_hide":
+		web.showWiFi(request.Action == "wifi_show")
 		done("")
 	case "password":
 		web.ui.passwordDialog()

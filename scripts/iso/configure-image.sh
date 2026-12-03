@@ -214,6 +214,27 @@ WantedBy=multi-user.target
 EOF
 systemctl enable greetd NetworkManager bluetooth.service miracleos-reset-live.service
 if [ -f /etc/miracleos/live-test-only ]; then
+  # The test login has no administrator password. Only local, active sessions
+  # for that account may use the radio and modify their own network profiles.
+  # Do not grant modify.system, general network configuration or sudo.
+  install -d -m 755 /etc/polkit-1/rules.d
+  cat > /etc/polkit-1/rules.d/49-miracleos-live-wifi.rules <<'EOF'
+polkit.addRule(function(action, subject) {
+    if (subject.user !== "miracle" || !subject.local || !subject.active) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    switch (action.id) {
+        case "org.freedesktop.NetworkManager.enable-disable-wifi":
+        case "org.freedesktop.NetworkManager.wifi.scan":
+        case "org.freedesktop.NetworkManager.network-control":
+        case "org.freedesktop.NetworkManager.settings.modify.own":
+            return polkit.Result.YES;
+        default:
+            return polkit.Result.NOT_HANDLED;
+    }
+});
+EOF
+  chmod 644 /etc/polkit-1/rules.d/49-miracleos-live-wifi.rules
   rm -f /etc/sudoers.d/miracleos-onboarding /var/lib/miracleos/setup-pending
   systemctl disable miracleos-reset-live.service
 fi

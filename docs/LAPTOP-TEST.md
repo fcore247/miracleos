@@ -18,8 +18,10 @@ Ein Laptop ohne Bluetooth-Hardware erhält dadurch keinen Bluetooth-Adapter.
    Installationsfenster schließen und im Live-Desktop bleiben. Noch keine
    Festplatte im Installer zur Installation bestätigen.
 2. Unter **Einstellungen → Netzwerk** ein WLAN auswählen und das Passwort
-   eingeben. Nach der Verbindung im Browser eine Seite öffnen. Bei einem
-   versteckten WLAN das Netz manuell hinzufügen.
+   eingeben. Die Netzliste ist direkt in den Einstellungen. Im Live-Test
+   ist kein Root-Passwort vorgesehen; verwende nur das WLAN-Passwort. Nach
+   der Verbindung im Browser eine Seite öffnen. Bei einem versteckten WLAN
+   das Netz manuell hinzufügen.
 3. Lautsprecher und Kopfhörer testen, gegebenenfalls das passende Ausgabegerät
    im Lautstärkeregler auswählen. Falls Bluetooth vorhanden ist, ein Gerät
    koppeln und bei Kopfhörern die Wiedergabe prüfen.
