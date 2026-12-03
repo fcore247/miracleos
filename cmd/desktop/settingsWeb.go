@@ -54,10 +54,12 @@ import (
 var settingsHTML string
 
 type webSettings struct {
-	ui      *settingsUI
-	view    *C.WebKitWebView
-	content *gtk.Paned
-	wifi    *settingsWiFiPage
+	ui            *settingsUI
+	view          *C.WebKitWebView
+	content       *gtk.Paned
+	wifi          *settingsWiFiPage
+	bluetooth     *settingsBluetoothPage
+	openBluetooth openBluetoothBus
 }
 
 func showSettings() {
@@ -104,7 +106,7 @@ func newSettingsWindow() *webSettings {
 	ui.win.Add(root)
 	content, _ := gtk.PanedNew(gtk.ORIENTATION_HORIZONTAL)
 	root.PackStart(content, true, true, 0)
-	web := &webSettings{ui: ui, content: content}
+	web := &webSettings{ui: ui, content: content, openBluetooth: systemBluetoothBus}
 	handle := cgo.NewHandle(web)
 	web.view = C.settings_web_new(unsafe.Pointer(content.GObject), C.uintptr_t(handle))
 	ui.win.Connect("destroy", func() {
@@ -174,18 +176,31 @@ func (web *webSettings) sendState(id int, message string) {
 // Keep the settings navigation in the existing WebKit view, but collect the
 // Wi-Fi secret in native GTK controls in this same window. No secret crosses
 // the web command bridge or the window title.
-func (web *webSettings) showWiFi(show bool) {
-	if show == (web.wifi != nil) {
+func (web *webSettings) showNativePage(name string) {
+	if name == "wifi" && web.wifi != nil || name == "bluetooth" && web.bluetooth != nil {
 		return
 	}
-	if show {
-		web.wifi = newSettingsWiFiPage(readSystemPreferences())
-		web.content.Pack2(web.wifi, true, false)
-		web.content.SetPosition(205)
-		web.wifi.Show()
-	} else {
+	if web.wifi != nil {
 		web.wifi.Destroy()
 		web.wifi = nil
+	}
+	if web.bluetooth != nil {
+		web.bluetooth.Destroy()
+		web.bluetooth = nil
+	}
+	var panel gtk.IWidget
+	switch name {
+	case "wifi":
+		web.wifi = newSettingsWiFiPage(readSystemPreferences())
+		panel = web.wifi
+	case "bluetooth":
+		web.bluetooth = newSettingsBluetoothPage(web.ui.win, readSystemPreferences(), web.openBluetooth)
+		panel = web.bluetooth
+	}
+	if panel != nil {
+		web.content.Pack2(panel, true, false)
+		web.content.SetPosition(205)
+		panel.ToWidget().Show()
 	}
 }
 
@@ -295,8 +310,8 @@ func settingsWebCommand(handle C.uintptr_t, message *C.char) {
 		// Cancelling the existing picker does not invoke Done. Release the bridge
 		// now; a successful selection publishes fresh preferences separately.
 		done("")
-	case "wifi_show", "wifi_hide":
-		web.showWiFi(request.Action == "wifi_show")
+	case "native_page":
+		web.showNativePage(request.Key)
 		done("")
 	case "password":
 		web.ui.passwordDialog()
@@ -382,7 +397,7 @@ func webSettingsInformation(page string) string {
 	case "Netzwerk":
 		return settingsCommand("nmcli", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device") + "\n\nIn virtuellen Maschinen sind nur die durchgereichten Netzwerkadapter verfügbar."
 	case "Geräte":
-		return "USB-Geräte\n" + settingsCommand("lsusb") + "\n\nBluetooth\n" + settingsCommand("bluetoothctl", "list")
+		return "USB-Geräte\n" + settingsCommand("lsusb")
 	case "Konten":
 		if current, e := user.Current(); e == nil {
 			return "Benutzer: " + current.Username + "\nPersönlicher Ordner: " + current.HomeDir + "\n\nLokales Debian-Konto"

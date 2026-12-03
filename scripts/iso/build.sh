@@ -37,6 +37,7 @@ python3 -m unittest discover -s scripts/iso -p 'test_*.py'
 python3 -m py_compile scripts/iso/system-helper.py
 xvfb-run -a go test ./...
 MIRACLEOS_DBUS_TEST=1 dbus-run-session -- xvfb-run -a go test ./cmd/desktop -run TestSpotifyDBus -count=1
+MIRACLEOS_TEST_BLUETOOTH_DBUS=1 dbus-run-session -- go test ./internal/bluetooth -run TestBlueZWorkflowOnPrivateBus -count=1
 go build -o /tmp/miracleos-desktop ./cmd/desktop
 go build -o /tmp/miracleos-app-tabs ./cmd/app-tabs
 mkdir -p "$build"

@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - laptop-usb-test
+      - laptop-usb-bluetooth
   workflow_dispatch:
 
 permissions:
@@ -49,7 +50,7 @@ jobs:
             -v "$RUNNER_TEMP/miracle-output:/out" \
             -e PYTHONPYCACHEPREFIX=/tmp/miracle-pycache -e GOFLAGS=-buildvcs=false \
             -e MIRACLEOS_SWAY_BUILD_DIR=/build/sway \
-            -e MIRACLEOS_LIVE_ONLY=1 -e MIRACLEOS_VERSION=0.1-laptop-usb-test.20261203 -e MIRACLEOS_SEQUENCE=2026120301 \
+            -e MIRACLEOS_LIVE_ONLY=1 -e MIRACLEOS_VERSION=0.1-laptop-usb-bluetooth.20261203 -e MIRACLEOS_SEQUENCE=2026120302 \
             debian:13 bash -euc '
               apt-get update
               apt-get install -y --no-install-recommends ca-certificates

@@ -8,8 +8,9 @@ Broadcom-Karten benötigen zusätzliche modellspezifische Treiber.
 
 Für Audio enthält das Abbild ALSA mit UCM-Profilen, PipeWire/WirePlumber,
 Intel-SOF-Firmware und **PulseAudio-Lautstärkeregler** (pavucontrol). Bei einem
-erkannten Bluetooth-Adapter lässt sich **Bluetooth-Verwaltung** (Blueman) im
-Startmenü zum Koppeln öffnen. PipeWire unterstützt damit auch Bluetooth-Audio.
+erkannten Bluetooth-Adapter unter **Einstellungen → Bluetooth** einschalten,
+suchen, koppeln und verbinden. **Bluetooth-Verwaltung** (Blueman) bleibt als
+Reserve im Startmenü. PipeWire unterstützt damit auch Bluetooth-Audio.
 Ein Laptop ohne Bluetooth-Hardware erhält dadurch keinen Bluetooth-Adapter.
 
 ## Prüfen, bevor Windows gelöscht wird
