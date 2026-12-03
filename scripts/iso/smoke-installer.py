@@ -87,7 +87,8 @@ test ! -f /mnt/check/etc/polkit-1/rules.d/49-miracleos-live-wifi.rules
 mount /dev/vda2 /mnt/check/boot/efi
 test -f /mnt/check/boot/efi/EFI/BOOT/BOOTX64.EFI
 umount /mnt/check/boot/efi
-sed -i -E '/^[[:space:]]*linux[[:space:]]/ s@$@ {SERIAL_ARGS}@' /mnt/check/boot/grub/grub.cfg
+sed -i -E '/^[[:space:]]*linux[[:space:]]/ s|$| {SERIAL_ARGS}|' /mnt/check/boot/grub/grub.cfg
+grep -Fq '{SERIAL_ARGS}' /mnt/check/boot/grub/grub.cfg
 umount /mnt/check""",
         ])
         # Actual legacy BIOS/GRUB boot from disk, with no ISO or -kernel.
