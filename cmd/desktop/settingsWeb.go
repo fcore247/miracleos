@@ -42,7 +42,6 @@ import (
 	"regexp"
 	"runtime/cgo"
 	"strings"
-	"time"
 	"unsafe"
 
 	"github.com/gotk3/gotk3/gdk"
@@ -403,7 +402,7 @@ func webSettingsInformation(page string) string {
 			return "Benutzer: " + current.Username + "\nPersönlicher Ordner: " + current.HomeDir + "\n\nLokales Debian-Konto"
 		}
 	case "Zeit & Sprache":
-		return time.Now().Format("02.01.2006 · 15:04") + "\n\n" + settingsCommand("timedatectl", "status")
+		return settingsClockInformation()
 	case "Datenschutz":
 		return "Deine Einstellungen bleiben lokal.\n\nDarstellung und Systemfarben werden in deinem Benutzerordner gespeichert. Diese Einstellungs-App sendet keine Nutzungsdaten. Installierte Programme haben eigene Datenschutzoptionen."
 	}

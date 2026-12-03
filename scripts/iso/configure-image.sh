@@ -245,6 +245,8 @@ locale-gen
 echo 'LANG=de_DE.UTF-8' > /etc/default/locale
 ln -sf /usr/share/zoneinfo/Europe/Berlin /etc/localtime
 echo 'Europe/Berlin' > /etc/timezone
+# Correct a stale hardware clock after networking comes up; never wait for NTP to show the desktop.
+systemctl enable systemd-timesyncd.service
 echo 'NAME="MiracleOS"' > /etc/os-release
 echo 'ID=miracleos' >> /etc/os-release
 echo 'ID_LIKE=debian' >> /etc/os-release

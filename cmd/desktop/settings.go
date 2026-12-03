@@ -628,7 +628,7 @@ func (ui *settingsUI) information(content *gtk.Box, name string) {
 					result = "Benutzer: " + current.Username + "\nPersönlicher Ordner: " + current.HomeDir + "\n\nLokales Debian-Konto"
 				}
 			case "Zeit & Sprache":
-				result = time.Now().Format("02.01.2006 · 15:04") + "\n\n" + settingsCommand("timedatectl", "status")
+				result = settingsClockInformation()
 			case "Updates":
 				result = settingsCommand("apt", "list", "--upgradable") + "\n\nDiese Liste verwendet den vorhandenen Debian-Paketcache. Es werden keine Updates automatisch installiert."
 			case "Datenschutz":
@@ -643,7 +643,7 @@ func (ui *settingsUI) information(content *gtk.Box, name string) {
 			})
 		}()
 	}
-	if name == "Updates" || name == "Netzwerk" || name == "Geräte" {
+	if name == "Updates" || name == "Netzwerk" || name == "Geräte" || name == "Zeit & Sprache" {
 		card.PackStart(settingsButton("Erneut prüfen", load), false, false, 0)
 	}
 	load()

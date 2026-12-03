@@ -23,14 +23,20 @@ Ein Laptop ohne Bluetooth-Hardware erhält dadurch keinen Bluetooth-Adapter.
    ist kein Root-Passwort vorgesehen; verwende nur das WLAN-Passwort. Nach
    der Verbindung im Browser eine Seite öffnen. Bei einem versteckten WLAN
    das Netz manuell hinzufügen.
-3. Lautsprecher und Kopfhörer testen, gegebenenfalls das passende Ausgabegerät
+3. Nach dem WLAN-Verbindungsaufbau **Einstellungen → Zeit & Sprache**
+   öffnen. Dort muss das aktuelle Datum mit Zeitzone Europe/Berlin stehen.
+   Falls gerade erst verbunden, einige Sekunden warten und **Erneut prüfen**.
+   Der Status sollte einen aktiven NTP-Dienst und eine synchronisierte Systemuhr
+   anzeigen. Ohne Internet kann ein falsches BIOS-Datum falsch bleiben; dann
+   Datum im HP-BIOS prüfen und bei wiederholtem Rückfall die RTC-Batterie prüfen.
+4. Lautsprecher und Kopfhörer testen, gegebenenfalls das passende Ausgabegerät
    im Lautstärkeregler auswählen. Falls Bluetooth vorhanden ist, ein Gerät
    koppeln und bei Kopfhörern die Wiedergabe prüfen.
-4. Im nativen Explorer eine Audio-CD einlegen, Tracks anzeigen und exportieren.
+5. Im nativen Explorer eine Audio-CD einlegen, Tracks anzeigen und exportieren.
    Den geöffneten Ordner prüfen, dann Dateien auf einen separaten USB-Stick
    kopieren, auswerfen und auf einem zweiten Gerät abspielen. Eine Daten-CD
    zusätzlich als getrennten Fall testen.
-5. Unter **Einstellungen → Updates** ein verfügbares signiertes Update prüfen.
+6. Unter **Einstellungen → Updates** ein verfügbares signiertes Update prüfen.
    Debian-Pakete und Firmware werden nicht über den MiracleOS-Release-Kanal
    installiert. Für die neu hinzugekommenen Systempakete beim ersten Test
    die neu gebaute ISO verwenden, nicht nur den Desktop einer alten ISO
@@ -43,8 +49,8 @@ Seriennummern in einen öffentlichen Fehlerbericht kopieren.
 
 ## Reine USB-Testversion auf dem Mac schreiben
 
-Der Repository-Workflow **MiracleOS USB-Test-ISO** erzeugt auf dem Zweig
-`laptop-usb-test` ein herunterladbares Testabbild mit Prüfsumme und
+Der Repository-Workflow **MiracleOS USB-Test-ISO** erzeugt auf den Zweigen
+`laptop-usb-test`, `laptop-usb-bluetooth` und `laptop-usb-date` ein herunterladbares Testabbild mit Prüfsumme und
 `Flash-MiracleOS-macOS.command`. Entpacke das ZIP vollständig. Die ISO als
 Datei auf einen leeren Stick zu ziehen macht den Stick nicht bootfähig.
 Starte im entpackten Ordner stattdessen `bash ./Flash-MiracleOS-macOS.command`.

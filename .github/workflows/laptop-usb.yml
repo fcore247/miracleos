@@ -4,6 +4,7 @@ on:
     branches:
       - laptop-usb-test
       - laptop-usb-bluetooth
+      - laptop-usb-date
   workflow_dispatch:
 
 permissions:
@@ -50,7 +51,7 @@ jobs:
             -v "$RUNNER_TEMP/miracle-output:/out" \
             -e PYTHONPYCACHEPREFIX=/tmp/miracle-pycache -e GOFLAGS=-buildvcs=false \
             -e MIRACLEOS_SWAY_BUILD_DIR=/build/sway \
-            -e MIRACLEOS_LIVE_ONLY=1 -e MIRACLEOS_VERSION=0.1-laptop-usb-bluetooth.20261203 -e MIRACLEOS_SEQUENCE=2026120302 \
+            -e MIRACLEOS_LIVE_ONLY=1 -e MIRACLEOS_VERSION=0.1-laptop-usb-date.20261203 -e MIRACLEOS_SEQUENCE=2026120303 \
             debian:13 bash -euc '
               apt-get update
               apt-get install -y --no-install-recommends ca-certificates
@@ -61,7 +62,16 @@ jobs:
               grep -q "UEFI" /out/boot-report.txt
               grep -Eq "System area summary:.*(MBR|isohybrid)" /out/boot-report.txt
               xorriso -osirrox on -indev /build/live/live-image-amd64.hybrid.iso \
-                -extract /live/filesystem.squashfs /build/check.squashfs
+                -extract /live/filesystem.squashfs /build/check.squashfs \
+                -extract /isolinux /build/check-isolinux \
+                -extract /boot/grub /build/check-grub
+              grep -rF --include="*.cfg" "live-config.timezone=Europe/Berlin" /build/check-isolinux
+              grep -rF --include="*.cfg" "live-config.timezone=Europe/Berlin" /build/check-grub
+              unsquashfs -ll /build/check.squashfs \
+                etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service \
+                usr/lib/systemd/systemd-timesyncd > /build/check-clock.txt
+              grep -F "etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service -> " /build/check-clock.txt
+              grep -E "/usr/lib/systemd/systemd-timesyncd$" /build/check-clock.txt
               unsquashfs -ll /build/check.squashfs etc/miracleos/live-test-only \
                 | grep -q "etc/miracleos/live-test-only"
               unsquashfs -ll /build/check.squashfs etc/polkit-1/rules.d/49-miracleos-live-wifi.rules \

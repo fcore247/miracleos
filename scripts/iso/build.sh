@@ -11,7 +11,7 @@ sway_root=${MIRACLEOS_SWAY_BUILD_DIR:-/home/builder/sway-source}
 version=${MIRACLEOS_VERSION:-0.1-test}
 sequence=${MIRACLEOS_SEQUENCE:-0}
 live_only=${MIRACLEOS_LIVE_ONLY:-0}
-live_boot='boot=live components username=miracle locales=de_DE.UTF-8 keyboard-layouts=de quiet'
+live_boot='boot=live components username=miracle locales=de_DE.UTF-8 keyboard-layouts=de live-config.timezone=Europe/Berlin quiet'
 case "$live_only" in
   0) menu='MiracleOS starten und installieren' ;;
   1) menu='MiracleOS vom USB-Stick testen'
@@ -75,6 +75,7 @@ live-boot
 live-config
 live-config-systemd
 systemd-sysv
+systemd-timesyncd
 sudo
 python3
 greetd
